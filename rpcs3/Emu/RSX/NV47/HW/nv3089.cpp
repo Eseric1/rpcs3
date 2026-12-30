@@ -13,6 +13,22 @@ namespace rsx
 {
 	namespace nv3089
 	{
+		// Memory location addressed by a blit engine context DMA object, umax if it is not plain local or main memory
+		static u8 get_dma_location(u32 dma)
+		{
+			switch (dma)
+			{
+			case CELL_GCM_CONTEXT_DMA_MEMORY_FRAME_BUFFER:
+			case CELL_GCM_LOCATION_LOCAL:
+				return CELL_GCM_LOCATION_LOCAL;
+			case CELL_GCM_CONTEXT_DMA_MEMORY_HOST_BUFFER:
+			case CELL_GCM_LOCATION_MAIN:
+				return CELL_GCM_LOCATION_MAIN;
+			default:
+				return umax;
+			}
+		}
+
 		static std::tuple<bool, blit_src_info, blit_dst_info> decode_transfer_registers(context* ctx)
 		{
 			blit_src_info src_info = {};
@@ -296,6 +312,10 @@ namespace rsx
 			src_info.dma = src_dma;
 			src_info.rsx_address = src_address;
 			src_info.pixels = pixels_src;
+			if (src_info.io_location = get_dma_location(src_dma); src_info.io_location != umax)
+			{
+				src_info.io_offset = src_offset;
+			}
 
 			dst_info.format = dst_color_format;
 			dst_info.width = convert_w;
@@ -314,6 +334,10 @@ namespace rsx
 			dst_info.rsx_address = dst_address;
 			dst_info.pixels = pixels_dst;
 			dst_info.swizzled = (REGS(ctx)->blit_engine_context_surface() == blit_engine::context_surface::swizzle2d);
+			if (dst_info.io_location = get_dma_location(dst_dma); dst_info.io_location != umax)
+			{
+				dst_info.io_offset = dst_offset;
+			}
 
 			return { true, src_info, dst_info };
 		}
@@ -631,7 +655,9 @@ namespace rsx
 			const bool interpolate = in_inter == blit_engine::transfer_interpolator::foh;
 
 			auto real_dst = dst.pixels;
-			const auto tiled_region = RSX(ctx)->get_tiled_memory_region(utils::address_range32::start_length(dst.rsx_address, write_length));
+			const auto tiled_region = (dst.io_offset != umax)
+				? RSX(ctx)->get_tiled_memory_region(dst.io_location, dst.io_offset, write_length)
+				: RSX(ctx)->get_tiled_memory_region(utils::address_range32::start_length(dst.rsx_address, write_length));
 			std::vector<u8> tmp;
 
 			if (tiled_region)

@@ -695,7 +695,7 @@ namespace rsx
 		virtual section_storage_type* create_new_texture(commandbuffer_type&, const address_range32 &rsx_range, u16 width, u16 height, u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format,
 			rsx::texture_upload_context context, rsx::texture_dimension_extended type, bool swizzled, component_order swizzle_flags, rsx::flags32_t flags) = 0;
 		virtual section_storage_type* upload_image_from_cpu(commandbuffer_type&, const address_range32 &rsx_range, u16 width, u16 height, u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format, texture_upload_context context,
-			const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool swizzled) = 0;
+			const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool swizzled, u8 io_location, u32 io_offset) = 0;
 		virtual section_storage_type* create_nul_section(commandbuffer_type&, const address_range32 &rsx_range, const image_section_attributes_t& attrs, const GCM_tile_reference& tile, bool memory_load) = 0;
 		virtual void set_component_order(section_storage_type& section, u32 gcm_format, component_order expected) = 0;
 		virtual void insert_texture_barrier(commandbuffer_type&, image_storage_type* tex, bool strong_ordering = true) = 0;
@@ -1647,7 +1647,7 @@ namespace rsx
 					cache->invalidate_range_impl_base(cmd, rsx_range, invalidation_cause::read, {}, std::forward<Args>(extras)...);
 
 					cached_src = cache->upload_image_from_cpu(cmd, rsx_range, image_width, image_height, 1, 1, src.pitch, gcm_format, texture_upload_context::blit_engine_src,
-						subresource_layout, rsx::texture_dimension_extended::texture_dimension_2d, dst.swizzled);
+						subresource_layout, rsx::texture_dimension_extended::texture_dimension_2d, dst.swizzled, src.io_location, src.get_io_offset(image_base));
 
 					typeless_info.src_gcm_format = gcm_format;
 				}
@@ -1754,6 +1754,7 @@ namespace rsx
 						.bpp = dst_bpp
 					};
 					cached_dest = cache->create_nul_section(cmd, rsx_range, attrs, dst_tile, force_dma_load);
+					cached_dest->set_io_origin(dst.io_location, dst.get_io_offset(rsx_range.start));
 				}
 				else
 				{
@@ -3335,7 +3336,7 @@ namespace rsx
 
 			// Upload from CPU. Note that sRGB conversion is handled in the FS
 			auto uploaded = upload_image_from_cpu(cmd, tex_range, attributes.width, attributes.height, attributes.depth, tex.get_exact_mipmap_count(), attributes.pitch, attributes.gcm_format,
-				texture_upload_context::shader_read, subresources_layout, extended_dimension, attributes.swizzled);
+				texture_upload_context::shader_read, subresources_layout, extended_dimension, attributes.swizzled, tex.location(), tex.offset());
 
 			return
 			{
@@ -3387,15 +3388,21 @@ namespace rsx
 
 			blit_engine_helpers::apply_pixel_transforms(src, dst, typeless_info, src_address, src_w, src_h, src_bpp);
 
-			const auto get_tiled_region = [&](const utils::address_range32& range)
+			const auto get_tiled_region = [&](const utils::address_range32& range, u8 io_location, u32 io_offset)
 			{
 				auto rsxthr = rsx::get_current_renderer();
-				return rsxthr->get_tiled_memory_region(range);
+				if (io_offset == umax)
+				{
+					// IO origin unknown, fall back to the EA lookup
+					return rsxthr->get_tiled_memory_region(range);
+				}
+
+				return rsxthr->get_tiled_memory_region(io_location, io_offset, range.length());
 			};
 
 			// Check tiled mem
-			const auto dst_tile = get_tiled_region(utils::address_range32::start_length(dst_address, dst.pitch * dst.clip_height));
-			const auto src_tile = get_tiled_region(utils::address_range32::start_length(src_address, src.pitch * src.height));
+			const auto dst_tile = get_tiled_region(utils::address_range32::start_length(dst_address, dst.pitch * dst.clip_height), dst.io_location, dst.get_io_offset(dst_address));
+			const auto src_tile = get_tiled_region(utils::address_range32::start_length(src_address, src.pitch * src.height), src.io_location, src.get_io_offset(src_address));
 			const auto dst_is_tiled = !!dst_tile;
 			const auto src_is_tiled = !!src_tile;
 
@@ -3578,6 +3585,13 @@ namespace rsx
 					if (!dst_range.inside(surface->get_section_range()))
 					{
 						// Hit test failed
+						continue;
+					}
+
+					if (surface->get_io_location() != dst.io_location ||
+						surface->get_io_offset() != dst.get_io_offset(surface->get_section_base()))
+					{
+						// Written through a different IO mapping, tiling of the data may differ
 						continue;
 					}
 

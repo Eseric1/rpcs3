@@ -1077,6 +1077,11 @@ namespace rsx
 		bool pack_unpack_swap_bytes = false;
 		bool swizzled = false;
 
+		// IO origin of the section base address, recorded at upload time. umax if unknown.
+		// Tiling is resolved in IO space, the same EA can be reachable through both tiled and linear IO mappings.
+		u8 io_location = umax;
+		u32 io_offset = umax;
+
 		u64 sync_timestamp = 0;
 		bool synchronized = false;
 		bool flushed = false;
@@ -1145,6 +1150,9 @@ namespace rsx
 			gcm_format = 0;
 			pack_unpack_swap_bytes = false;
 			swizzled = false;
+
+			io_location = umax;
+			io_offset = umax;
 
 			sync_timestamp = 0ull;
 			synchronized = false;
@@ -1718,6 +1726,12 @@ namespace rsx
 			swizzled = is_swizzled;
 		}
 
+		void set_io_origin(u8 location, u32 offset)
+		{
+			io_location = location;
+			io_offset = offset;
+		}
+
 		void set_memory_read_flags(memory_read_flags flags, bool notify_texture_cache = true)
 		{
 			const bool changed = (flags != readback_behaviour);
@@ -1782,6 +1796,16 @@ namespace rsx
 		bool is_swizzled() const
 		{
 			return swizzled;
+		}
+
+		u8 get_io_location() const
+		{
+			return io_location;
+		}
+
+		u32 get_io_offset() const
+		{
+			return io_offset;
 		}
 
 		memory_read_flags get_memory_read_flags() const

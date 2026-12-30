@@ -714,6 +714,7 @@ namespace vk
 		std::vector<u8> ext_data;
 #endif
 
+		// TODO: Surfaces do not record their IO origin yet, so this lookup cannot tell a tiled mapping from a linear alias of the same EA range
 		if (auto tiled_region = rsx::get_current_renderer()->get_tiled_memory_region(range))
 		{
 #if DEBUG_DMA_TILING

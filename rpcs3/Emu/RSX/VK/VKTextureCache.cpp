@@ -95,7 +95,7 @@ namespace vk
 		rsx_pitch = pitch;
 
 		const bool require_format_conversion = !!(src->aspect() & VK_IMAGE_ASPECT_STENCIL_BIT) || src->format() == VK_FORMAT_D32_SFLOAT;
-		const auto tiled_region = rsx::get_current_renderer()->get_tiled_memory_region(valid_range);
+		const auto tiled_region = get_tiled_region(valid_range);
 		const bool require_tiling = !!tiled_region;
 		const bool require_gpu_transform = require_format_conversion || pack_unpack_swap_bytes || require_tiling;
 
@@ -1229,7 +1229,8 @@ namespace vk
 	}
 
 	cached_texture_section* texture_cache::upload_image_from_cpu(vk::command_buffer& cmd, const utils::address_range32& rsx_range, u16 width, u16 height, u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format,
-		rsx::texture_upload_context context, const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool swizzled)
+		rsx::texture_upload_context context, const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool swizzled,
+		u8 io_location, u32 io_offset)
 	{
 		if (context != rsx::texture_upload_context::shader_read)
 		{
@@ -1259,6 +1260,7 @@ namespace vk
 
 		auto section = create_new_texture(cmd, rsx_range, width, height, depth, mipmaps, pitch, gcm_format, context, type, swizzled,
 			rsx::component_order::default_, create_flags);
+		section->set_io_origin(io_location, io_offset);
 
 		auto image = section->get_raw_texture();
 		image->set_debug_name(fmt::format("Raw Texture @0x%x", rsx_range.start));
@@ -1282,16 +1284,25 @@ namespace vk
 		auto p_subresource_layout = &subresource_layout;
 		u32 heap_align = upload_heap_align_default;
 
-		if (auto tiled_region = rsx::get_current_renderer()->get_tiled_memory_region(rsx_range);
-			context == rsx::texture_upload_context::blit_engine_src && tiled_region)
+		const bool detile_context = (context == rsx::texture_upload_context::blit_engine_src || context == rsx::texture_upload_context::shader_read);
+		if (auto tiled_region = section->get_tiled_region(rsx_range);
+			detile_context && tiled_region)
 		{
-			if (mipmaps > 1)
+			if (mipmaps > 1 || type != rsx::texture_dimension_extended::texture_dimension_2d || input_swizzled || rsx::get_format_block_size_in_texel(gcm_format) != 1)
 			{
 				// This really shouldn't happen on framebuffer tiled memory
-				rsx_log.error("Tiled decode of mipmapped textures is not supported.");
+				rsx_log.error("Tiled decode of mipmapped, swizzled, compressed or non-2D textures is not supported.");
 			}
 			else
 			{
+				if (vk::is_renderpass_open(cmd))
+				{
+					vk::end_renderpass(cmd);
+				}
+
+				// The detiled data is written to a scratch buffer on this command buffer, the upload cannot be deferred to the async queue
+				upload_command_flags &= ~upload_contents_async;
+
 				const auto bpp = rsx::get_format_block_size_in_bytes(gcm_format);
 				const auto [scratch_buf, linear_data_scratch_offset] = vk::detile_memory_block(cmd, tiled_region, rsx_range, width, height, bpp);
 

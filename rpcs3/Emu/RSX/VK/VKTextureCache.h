@@ -209,6 +209,18 @@ namespace vk
 
 		void dma_transfer(vk::command_buffer& cmd, vk::image* src, const areai& src_area, const utils::address_range32& valid_range, u32 pitch);
 
+		// Tiling lookup for a range inside this section. Uses the IO origin if known, otherwise falls back to the EA lookup.
+		rsx::GCM_tile_reference get_tiled_region(const utils::address_range32& range) const
+		{
+			const auto rsxthr = rsx::get_current_renderer();
+			if (io_offset == umax)
+			{
+				return rsxthr->get_tiled_memory_region(range);
+			}
+
+			return rsxthr->get_tiled_memory_region(io_location, io_offset + (range.start - get_section_base()), range.length());
+		}
+
 		void copy_texture(vk::command_buffer& cmd, bool miss)
 		{
 			ensure(exists());
@@ -307,7 +319,7 @@ namespace vk
 			const auto range = (context == rsx::texture_upload_context::framebuffer_storage) ? get_section_range() : get_confirmed_range();
 			auto flush_length = range.length();
 
-			const auto tiled_region = rsx::get_current_renderer()->get_tiled_memory_region(range);
+			const auto tiled_region = get_tiled_region(range);
 			if (tiled_region)
 			{
 				const auto available_tile_size = tiled_region.tile->size - (range.start - tiled_region.base_address);
@@ -319,7 +331,7 @@ namespace vk
 
 #if DEBUG_DMA_TILING
 			// Are we a tiled region?
-			if (const auto tiled_region = rsx::get_current_renderer()->get_tiled_memory_region(range))
+			if (const auto tiled_region = get_tiled_region(range))
 			{
 				auto real_data = vm::get_super_ptr<u8>(range.start);
 				auto out_data = rsx::simple_array<u8>(tiled_region.tile->size);
@@ -502,7 +514,8 @@ namespace vk
 			const rsx::GCM_tile_reference& tile, bool memory_load) override;
 
 		cached_texture_section* upload_image_from_cpu(vk::command_buffer& cmd, const utils::address_range32& rsx_range, u16 width, u16 height, u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format,
-			rsx::texture_upload_context context, const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool swizzled) override;
+			rsx::texture_upload_context context, const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool swizzled,
+			u8 io_location, u32 io_offset) override;
 
 		void set_component_order(cached_texture_section& section, u32 gcm_format, rsx::component_order expected_flags) override;
 

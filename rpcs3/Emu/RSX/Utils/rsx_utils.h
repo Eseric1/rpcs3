@@ -190,6 +190,14 @@ namespace rsx
 		u32 dma;
 		u32 rsx_address;
 		u8 *pixels;
+		u8  io_location = umax; // IO origin of rsx_address, umax if unknown
+		u32 io_offset = umax;
+
+		// IO offset of an address within this transfer, umax if unknown
+		u32 get_io_offset(u32 address) const
+		{
+			return (io_offset == umax) ? io_offset : io_offset + (address - rsx_address);
+		}
 	};
 
 	struct blit_dst_info
@@ -211,6 +219,14 @@ namespace rsx
 		u32 rsx_address;
 		u8 *pixels;
 		bool swizzled;
+		u8  io_location = umax; // IO origin of rsx_address, umax if unknown
+		u32 io_offset = umax;
+
+		// IO offset of an address within this transfer, umax if unknown
+		u32 get_io_offset(u32 address) const
+		{
+			return (io_offset == umax) ? io_offset : io_offset + (address - rsx_address);
+		}
 	};
 
 	struct surface_scaling_config_t

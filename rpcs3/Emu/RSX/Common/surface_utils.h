@@ -138,7 +138,7 @@ namespace rsx
 #if (ENABLE_SURFACE_CACHE_DEBUG)
 		u64 memory_hash = 0;
 #else
-		std::array<std::pair<u32, u64>, 3> memory_tag_samples;
+		std::array<std::pair<u32, u64>, 5> memory_tag_samples;
 #endif
 
 		std::vector<deferred_clipped_region<image_storage_type>> old_contents;
@@ -451,10 +451,9 @@ namespace rsx
 				{size_x, size_y},
 				{size_x / 2, size_y / 2},
 
-				// Auxilliary, highly unlikely to ever catch anything
-				// NOTE: Currently unused as length of samples is truncated to 3
-				{size_x, 0},
-				{0, size_y},
+				// Interior columns, catch partial writes that leave the corners and the centre untouched
+				{(size_x * 3) / 4, size_y / 2},
+				{size_x / 4, size_y / 2},
 			};
 
 			for (uint n = 0; n < memory_tag_samples.size(); ++n)

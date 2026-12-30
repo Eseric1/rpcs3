@@ -5,6 +5,47 @@
 
 namespace rsx
 {
+	GCM_tile_reference fw_device_state::get_tiled_memory_region(u32 location, u32 io_offset, u32 length) const
+	{
+		if (location != CELL_GCM_LOCATION_MAIN || io_offset == umax || !length)
+		{
+			// Local mem can be tiled but access is transparent from the memory controller.
+			// Unknown IO origins and empty accesses never match.
+			return {};
+		}
+
+		if (!g_cfg.video.handle_tiled_memory)
+		{
+			// Tiled memory sections will simply be ignored if the option is disabled.
+			return {};
+		}
+
+		for (const auto& tile : tiles)
+		{
+			if (!tile.bound || tile.location != CELL_GCM_LOCATION_MAIN)
+			{
+				continue;
+			}
+
+			// NOTE: Same rule as the EA lookup, the access may span multiple contiguous tiles so match the first tile in the sequence.
+			if (io_offset < tile.offset || (io_offset - tile.offset) >= tile.size)
+			{
+				continue;
+			}
+
+			const auto tile_base_address = iomap_table.get_addr(tile.offset);
+			if (tile_base_address == umax)
+			{
+				// Tile IO range is no longer mapped
+				return {};
+			}
+
+			return { .base_address = tile_base_address, .tile = &tile };
+		}
+
+		return {};
+	}
+
 	GCM_tile_reference fw_device_state::get_tiled_memory_region(const utils::address_range32& range) const
 	{
 		if (rsx::get_location(range.start) != CELL_GCM_LOCATION_MAIN)

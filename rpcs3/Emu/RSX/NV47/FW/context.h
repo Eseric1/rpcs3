@@ -35,6 +35,13 @@ namespace rsx
 		u32 device_addr{ 0 };
 		u32 local_mem_size{ 0 };
 
+		// Tiling is a property of the IO address used for the access, not of the effective address.
+		// The same EA can be mapped at a tiled and at a linear IO offset at the same time.
+		// Use this overload whenever the IO origin of the access is known.
+		GCM_tile_reference get_tiled_memory_region(u32 location, u32 io_offset, u32 length) const;
+
+		// Legacy lookup by effective address, for callers without IO context.
+		// Cannot tell a tiled IO mapping apart from a linear alias of the same EA range.
 		GCM_tile_reference get_tiled_memory_region(const utils::address_range32& range) const;
 	};
 

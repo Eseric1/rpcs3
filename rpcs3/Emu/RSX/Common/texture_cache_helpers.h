@@ -126,6 +126,10 @@ namespace rsx
 				//case CELL_GCM_TEXTURE_R5G6B5:
 				//case CELL_GCM_TEXTURE_R6G5B5:
 				return CELL_GCM_TEXTURE_DEPTH16;
+			case CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT:
+			case CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT:
+				// No depth format has a matching texel size, there is nothing to convert to.
+				return gcm_format;
 			}
 
 			rsx_log.error("Unsupported depth conversion (0x%X)", gcm_format);

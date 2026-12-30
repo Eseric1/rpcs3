@@ -34,9 +34,10 @@ namespace rsx
 			}
 
 			const auto tile_base_address = iomap_table.get_addr(tile.offset);
-			if (tile_base_address == umax)
+			const auto access_ea = iomap_table.get_addr(io_offset);
+			if (tile_base_address == umax || access_ea == umax || (access_ea - tile_base_address) != (io_offset - tile.offset))
 			{
-				// Tile IO range is no longer mapped
+				// Tile IO range is unmapped or not contiguous with the access EA
 				return {};
 			}
 

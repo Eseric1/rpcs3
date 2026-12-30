@@ -1288,10 +1288,48 @@ namespace vk
 		if (auto tiled_region = section->get_tiled_region(rsx_range);
 			detile_context && tiled_region)
 		{
-			if (mipmaps > 1 || type != rsx::texture_dimension_extended::texture_dimension_2d || input_swizzled || rsx::get_format_block_size_in_texel(gcm_format) != 1)
+			auto format_supports_gpu_resident_detile = [](u32 fmt) -> bool
+			{
+				switch (fmt)
+				{
+				case CELL_GCM_TEXTURE_B8:
+				case CELL_GCM_TEXTURE_COMPRESSED_HILO8:
+				case CELL_GCM_TEXTURE_COMPRESSED_HILO_S8:
+				case CELL_GCM_TEXTURE_DEPTH16:
+				case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
+				case CELL_GCM_TEXTURE_G8B8:
+				case CELL_GCM_TEXTURE_A8R8G8B8:
+				case CELL_GCM_TEXTURE_D8R8G8B8:
+				case CELL_GCM_TEXTURE_DEPTH24_D8:
+				case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
+				case CELL_GCM_TEXTURE_X16:
+				case CELL_GCM_TEXTURE_Y16_X16:
+				case CELL_GCM_TEXTURE_Y16_X16_FLOAT:
+				case CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT:
+				case CELL_GCM_TEXTURE_X32_FLOAT:
+				case CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT:
+					return true;
+#if !defined(__APPLE__) || !defined(ARCH_X64)
+				case CELL_GCM_TEXTURE_D1R5G5B5:
+				case CELL_GCM_TEXTURE_A1R5G5B5:
+				case CELL_GCM_TEXTURE_A4R4G4B4:
+				case CELL_GCM_TEXTURE_R5G5B5A1:
+				case CELL_GCM_TEXTURE_R5G6B5:
+					return true;
+#endif
+				default:
+					return false;
+				}
+			};
+
+			if (mipmaps > 1 || type != rsx::texture_dimension_extended::texture_dimension_2d || input_swizzled ||
+				!format_supports_gpu_resident_detile(gcm_format) ||
+				(context == rsx::texture_upload_context::shader_read && pitch != tiled_region.tile->pitch))
 			{
 				// This really shouldn't happen on framebuffer tiled memory
-				rsx_log.error("Tiled decode of mipmapped, swizzled, compressed or non-2D textures is not supported.");
+				(context == rsx::texture_upload_context::shader_read ? rsx_log.warning : rsx_log.error)(
+					"Tiled decode of mipmapped, swizzled, unsupported-format, pitch-mismatched or non-2D textures is not supported (fmt=0x%x, pitch=%u, tile_pitch=%u).",
+					gcm_format, pitch, tiled_region.tile->pitch);
 			}
 			else
 			{
